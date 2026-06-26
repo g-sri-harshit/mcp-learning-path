@@ -1,13 +1,10 @@
-from langchain_core.messages import HumanMessage
-from langchain_core.runnables import RunnableConfig
 from prompt import user_goal_prompt
-from langgraph.prebuilt import create_react_agent
 from langchain_mcp_adapters.client import MultiServerMCPClient
 from langchain_google_genai import ChatGoogleGenerativeAI
 from typing import Optional, Any, Callable
 import asyncio
 
-cfg = RunnableConfig(recursion_limit=100)
+from agents import SupervisorAgent
 
 
 def initialize_model(google_api_key: str) -> ChatGoogleGenerativeAI:
@@ -62,15 +59,15 @@ async def setup_agent_with_tools(
     tools = await mcp_client.get_tools()
 
     if progress_callback:
-        progress_callback("Creating AI agent... ✅")
+        progress_callback("Creating AI agents... ✅")
 
     model = initialize_model(google_api_key)
-    agent = create_react_agent(model, tools)
+    supervisor = SupervisorAgent(model=model, mcp_client=mcp_client, tools=tools)
 
     if progress_callback:
         progress_callback("Setup complete! Starting to generate learning path... ✅")
 
-    return agent
+    return supervisor
 
 
 def run_agent_sync(
@@ -83,7 +80,7 @@ def run_agent_sync(
 ) -> dict:
 
     async def _run():
-        agent = await setup_agent_with_tools(
+        supervisor = await setup_agent_with_tools(
             google_api_key=google_api_key,
             youtube_pipedream_url=youtube_pipedream_url,
             drive_pipedream_url=drive_pipedream_url,
@@ -96,9 +93,10 @@ def run_agent_sync(
         if progress_callback:
             progress_callback("Generating your learning path...")
 
-        result = await agent.ainvoke(
-            {"messages": [HumanMessage(content=learning_path_prompt)]},
-            config=cfg
+        result = await supervisor.run(
+            user_goal=user_goal,
+            learning_path_prompt=learning_path_prompt,
+            progress_callback=progress_callback
         )
 
         if progress_callback:
